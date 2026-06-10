@@ -1,0 +1,8 @@
+supabase
+openai
+python-dotenv
+langchain-text-splitters
+sentence-transformers
+fastapi 
+uvicorn 
+groq
