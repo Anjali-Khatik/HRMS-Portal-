@@ -5,219 +5,125 @@ from clients.groq_client import groq_client
 
 class PerformanceAgent(BaseAgent):
 
-    # Demo Employee (Anjali)
-    DEMO_EMPLOYEE_ID = "9de005b3-520f-4cd9-9e35-1bc4be0162b4"
+    def __init__(self, employee_id: str | None = None):
+        """Initialize with optional employee context."""
+        if employee_id is not None and (not isinstance(employee_id, str) or not employee_id.strip()):
+            raise ValueError("Invalid employee_id: must be a non-empty string")
+        self.employee_id = employee_id
 
     def get_latest_review(self):
-
+        """Fetch latest performance review for the employee."""
         response = (
             supabase.table("performance_reviews")
             .select("*")
-            .eq("employee_id", self.DEMO_EMPLOYEE_ID)
+            .eq("employee_id", self.employee_id)
             .order("created_at", desc=True)
             .limit(1)
             .execute()
         )
+        return response.data[0] if response.data else None
 
-        if not response.data:
-            return None
+    def build_performance_context(self, review: dict) -> str:
+        """Build concise performance context."""
+        return f"""Review Cycle: {review.get('review_cycle', '')}
+Feedback: {review.get('feedback', '')}
+Goals: {review.get('goals', '')}
+Review: {review.get('generated_review', '')}
+Promotion Readiness: {review.get('promotion_readiness', '')}
+Skill Gaps: {review.get('skill_gap_analysis', '')}"""
 
-        return response.data[0]
-
-    def build_performance_context(self, review):
-
-        return f"""
-Review Cycle:
-{review.get('review_cycle', '')}
-
-Feedback:
-{review.get('feedback', '')}
-
-Goals:
-{review.get('goals', '')}
-
-Generated Review:
-{review.get('generated_review', '')}
-
-Promotion Readiness:
-{review.get('promotion_readiness', '')}
-
-Skill Gap Analysis:
-{review.get('skill_gap_analysis', '')}
-"""
-
-    def determine_mode(self, query):
-
+    def determine_mode(self, query: str) -> str:
+        """Determine user intent. Token-optimized."""
         q = query.lower()
-
-        if any(word in q for word in [
-            "promotion",
-            "promotion ready",
-            "promotion readiness"
-        ]):
-            return "promotion"
-
-        elif any(word in q for word in [
-            "strength",
-            "strengths",
-            "best at"
-        ]):
-            return "strength"
-
-        elif any(word in q for word in [
-            "skill",
-            "improve",
-            "gap",
-            "learn"
-        ]):
-            return "skill_gap"
-
-        elif any(word in q for word in [
-            "goal",
-            "quarter",
-            "objective"
-        ]):
-            return "goals"
-
+        
+        mode_keywords = {
+            "promotion": ["promotion", "promotion ready", "promotion readiness"],
+            "strength": ["strength", "strengths", "best at"],
+            "skill_gap": ["skill", "improve", "gap", "learn"],
+            "goals": ["goal", "quarter", "objective"]
+        }
+        
+        for mode, keywords in mode_keywords.items():
+            if any(kw in q for kw in keywords):
+                return mode
+        
         return "general"
 
-    def build_prompt(self, mode, context, query):
+    def build_prompt(self, mode: str, context: str, query: str) -> str:
+        """Build token-optimized prompt. """
+        instructions = {
+            "promotion": "Score (0-100), assessment, strengths, gaps, actions",
+            "strength": "Top strengths with evidence and leverage opportunities",
+            "skill_gap": "Skill gaps, missing skills, learning path, career impact",
+            "goals": "Recommended goals for next quarter: technical and leadership",
+            "general": "Readiness score, summary, strengths, gaps, goals"
+        }
+        
+        instruction = instructions.get(mode, instructions["general"])
+        
+        return f"""Analyze and provide: {instruction}
 
-        if mode == "promotion":
-
-            instruction = """
-Generate:
-
-1. Promotion Readiness Score (0-100)
-2. Promotion Assessment
-3. Key Strengths
-4. Missing Areas
-5. Recommended Actions
-
-Be specific.
-"""
-
-        elif mode == "strength":
-
-            instruction = """
-Generate:
-
-1. Top Strengths
-2. Supporting Evidence
-3. How These Strengths Can Be Leveraged
-
-Be concise.
-"""
-
-        elif mode == "skill_gap":
-
-            instruction = """
-Generate:
-
-1. Skill Gap Analysis
-2. Missing Skills
-3. Learning Recommendations
-4. Career Impact
-
-Be specific.
-"""
-
-        elif mode == "goals":
-
-            instruction = """
-Generate:
-
-1. Recommended Goals For Next Quarter
-2. Technical Goals
-3. Leadership Goals
-4. Growth Recommendations
-"""
-
-        else:
-
-            instruction = """
-Generate:
-
-1. Promotion Readiness Score
-2. Performance Summary
-3. Strengths
-4. Skill Gaps
-5. Recommended Goals
-6. Career Growth Suggestions
-"""
-
-        return f"""
-You are SaathiOS Performance Copilot.
-
-You are helping an employee understand
-their performance and growth opportunities.
-
-Use ONLY the provided review information.
-
-Do not invent facts.
-
-{instruction}
-
-PERFORMANCE DATA:
-
+Data:
 {context}
 
-EMPLOYEE QUESTION:
+Question: {query}
 
-{query}
-"""
+Be concise and use only provided data."""
 
-    def handle(self, query: str):
+    def handle(self, query: str, employee_id: str | None = None) -> dict:
+        """Handle performance queries with AI-native responses."""
+        if not query or not isinstance(query, str):
+            return {
+                "agent": "performance",
+                "answer": "I'm here to help you grow! Ask me about your promotion readiness, strengths, skill gaps, or goals for the next quarter."
+            }
+
+        if employee_id is not None:
+            self.employee_id = employee_id
+
+        if not self.employee_id:
+            return {
+                "agent": "performance",
+                "answer": "Employee ID is required for performance requests."
+            }
 
         review = self.get_latest_review()
 
         if not review:
-
             return {
                 "agent": "performance",
-                "answer": "No performance review found."
+                "mode": "general",
+                "answer": "📋 I don't see a recent performance review yet. Once your review is available, I can help you with insights on promotion readiness, strengths, skill development, and career goals."
             }
 
         context = self.build_performance_context(review)
-
         mode = self.determine_mode(query)
-
-        prompt = self.build_prompt(
-            mode,
-            context,
-            query
-        )
+        prompt = self.build_prompt(mode, context, query)
 
         response = groq_client.chat.completions.create(
             model="llama-3.3-70b-versatile",
-            messages=[
-                {
-                    "role": "system",
-                    "content": """
-You are an expert Performance Management AI Copilot.
-
-Your job is to provide:
-- Promotion insights
-- Goal recommendations
-- Skill gap analysis
-- Career coaching
-
-Only use provided data.
-"""
-                },
-                {
-                    "role": "user",
-                    "content": prompt
-                }
-            ],
-            temperature=0.2
+            messages=[{"role": "user", "content": prompt}],
+            temperature=0.2,
+            max_tokens=600
         )
+
+        answer = response.choices[0].message.content
+        
+        # Add personalized encouragement based on mode
+        if mode == "promotion":
+            answer += "\n\n💡 Focus on these areas to strengthen your promotion readiness!"
+        elif mode == "strength":
+            answer += "\n\n✨ These strengths are your competitive advantage—keep leveraging them!"
+        elif mode == "skill_gap":
+            answer += "\n\n🚀 Investing in these skills will accelerate your career growth!"
+        elif mode == "goals":
+            answer += "\n\n📈 These goals will set you up for success this quarter!"
 
         return {
             "agent": "performance",
             "mode": mode,
-            "review_cycle": review["review_cycle"],
-            "promotion_readiness": review["promotion_readiness"],
-            "skill_gap_analysis": review["skill_gap_analysis"],
-            "answer": response.choices[0].message.content
+            "review_cycle": review.get("review_cycle"),
+            "promotion_readiness": review.get("promotion_readiness"),
+            "skill_gap_analysis": review.get("skill_gap_analysis"),
+            "answer": answer
         }

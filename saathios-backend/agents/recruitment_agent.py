@@ -6,211 +6,155 @@ from clients.groq_client import groq_client
 
 class RecruitmentAgent(BaseAgent):
 
-    DEMO_CANDIDATE_ID = "77e45c3f-8cc7-4bec-854c-df26b9422043"
+    def __init__(self, candidate_id: str | None = None, job_id: str | None = None):
+        """Initialize with optional recruitment context. SECURITY: No hardcoded IDs."""
+        if candidate_id is not None and not isinstance(candidate_id, str):
+            raise ValueError("Invalid candidate_id: must be a string")
+        if job_id is not None and not isinstance(job_id, str):
+            raise ValueError("Invalid job_id: must be a string")
+        self.candidate_id = candidate_id
+        self.job_id = job_id
 
-    DEMO_JOB_ID = "21d524f5-0c74-4234-8c5a-2674fac65e91"
-
-    def get_candidate(self):
-
+    def get_candidate(self, candidate_id: str = None):
+        """Fetch candidate by ID. Accepts explicit ID or uses instance ID."""
+        cid = candidate_id or self.candidate_id
+        if not cid:
+            return None
+        
         response = (
             supabase.table("candidates")
             .select("*")
-            .eq("id", self.DEMO_CANDIDATE_ID)
+            .eq("id", cid)
             .single()
             .execute()
         )
-
-        return response.data
+        return response.data if response.data else None
     
-    def get_job(self):
-
+    def get_job(self, job_id: str = None):
+        """Fetch job by ID. Accepts explicit ID or uses instance ID."""
+        jid = job_id or self.job_id
+        if not jid:
+            return None
+        
         response = (
             supabase.table("job_requisitions")
             .select("*")
-            .eq("id", self.DEMO_JOB_ID)
+            .eq("id", jid)
             .single()
             .execute()
         )
-
-        return response.data
+        return response.data if response.data else None
     
-    def determine_mode(self, query):
-
+    def determine_mode(self, query: str) -> str:
+        """Determine recruitment task from query. Token-optimized."""
         q = query.lower()
-
-        if any(word in q for word in [
-            "job description",
-            "jd",
-            "generate jd"
-        ]):
-            return "jd_generator"
-
-        elif any(word in q for word in [
-            "screen",
-            "resume",
-            "candidate fit"
-        ]):
-            return "screening"
-
-        elif any(word in q for word in [
-            "rank",
-            "ranking"
-        ]):
-            return "ranking"
-
-        elif any(word in q for word in [
-            "interview questions",
-            "questions"
-        ]):
-            return "interview_questions"
-
-        elif any(word in q for word in [
-            "hire",
-            "recommendation",
-            "should we hire"
-        ]):
-            return "hiring_recommendation"
-
+        
+        mode_keywords = {
+            "jd_generator": ["job description", "jd", "generate jd"],
+            "screening": ["screen", "resume", "candidate fit"],
+            "ranking": ["rank", "ranking"],
+            "interview_questions": ["interview questions", "questions"],
+            "hiring_recommendation": ["hire", "recommendation", "should we hire"]
+        }
+        
+        for mode, keywords in mode_keywords.items():
+            if any(kw in q for kw in keywords):
+                return mode
+        
         return "screening"
     
-    def generate_jd(self, query):
-
-        prompt = f"""
-    You are an AI Recruitment Copilot.
-
-    Generate a professional job description.
-
-    Role:
-    {query}
-
-    Include:
-
-    1. Responsibilities
-    2. Required Skills
-    3. Preferred Skills
-    4. Experience
-    5. Benefits
-    """
+    def generate_jd(self, query: str) -> str:
+        """Generate job description. """
+        prompt = f"""Generate professional JD for: {query}
+Include: responsibilities, required/preferred skills, experience, benefits.
+Be concise."""
 
         response = groq_client.chat.completions.create(
             model="llama-3.3-70b-versatile",
-            messages=[
-                {
-                    "role": "user",
-                    "content": prompt
-                }
-            ]
+            messages=[{"role": "user", "content": prompt}],
+            temperature=0.3,
+            max_tokens=600
         )
-
         return response.choices[0].message.content
     
-    def screen_candidate(self, candidate, job):
-
-        prompt = f"""
-    You are an AI Resume Screening Assistant.
-
-    Job Description:
-
-    {job['generated_jd']}
-
-    Candidate Resume:
-
-    {candidate['resume_text']}
-
-    Experience:
-    {candidate['experience_years']} years
-
-    Generate:
-
-    1. Match Score (0-100)
-    2. Strengths
-    3. Missing Skills
-    4. Recommendation
-    """
+    def screen_candidate(self, candidate: dict, job: dict) -> str:
+        """Screen candidate against job. """
+        if not candidate or not job:
+            return "Unable to screen: missing candidate or job data"
+        
+        prompt = f"""Screen candidate for JD.
+JD: {job.get('generated_jd', '')}
+Resume: {candidate.get('resume_text', '')}
+Experience: {candidate.get('experience_years', 0)} years
+Provide: match score (0-100), strengths, missing skills, recommendation.
+Be concise."""
 
         response = groq_client.chat.completions.create(
             model="llama-3.3-70b-versatile",
-            messages=[
-                {
-                    "role": "user",
-                    "content": prompt
-                }
-            ]
+            messages=[{"role": "user", "content": prompt}],
+            temperature=0.2,
+            max_tokens=500
         )
-
         return response.choices[0].message.content
     
-    def generate_interview_questions(self, candidate, job):
-
-        prompt = f"""
-    Generate interview questions for this role.
-
-    Job:
-
-    {job['generated_jd']}
-
-    Candidate Skills:
-
-    {candidate['resume_text']}
-
-    Generate:
-
-    1. Technical Questions
-    2. System Design Questions
-    3. Behavioral Questions
-    """
+    def generate_interview_questions(self, candidate: dict, job: dict) -> str:
+        """Generate interview questions."""
+        if not candidate or not job:
+            return "Unable to generate: missing candidate or job data"
+        
+        prompt = f"""Generate interview questions for this role.
+JD: {job.get('generated_jd', '')}
+Candidate: {candidate.get('resume_text', '')}
+Include: technical, system design, behavioral questions.
+Be specific."""
 
         response = groq_client.chat.completions.create(
             model="llama-3.3-70b-versatile",
-            messages=[
-                {
-                    "role": "user",
-                    "content": prompt
-                }
-            ]
+            messages=[{"role": "user", "content": prompt}],
+            temperature=0.3,
+            max_tokens=500
         )
-
         return response.choices[0].message.content
     
-    def hiring_recommendation(self, candidate, job):
-
-        prompt = f"""
-    You are an AI Hiring Manager.
-
-    Job Description:
-
-    {job['generated_jd']}
-
-    Candidate:
-
-    {candidate['resume_text']}
-
-    Experience:
-    {candidate['experience_years']} years
-
-    Provide:
-
-    1. Hire / No Hire
-    2. Confidence
-    3. Strengths
-    4. Concerns
-    5. Final Recommendation
-    """
+    def hiring_recommendation(self, candidate: dict, job: dict) -> str:
+        """Generate hiring recommendation."""
+        if not candidate or not job:
+            return "Unable to recommend: missing candidate or job data"
+        
+        prompt = f"""Hiring recommendation for this candidate.
+JD: {job.get('generated_jd', '')}
+Candidate: {candidate.get('resume_text', '')}
+Experience: {candidate.get('experience_years', 0)} years
+Provide: hire/no-hire, confidence, strengths, concerns, recommendation.
+Be clear."""
 
         response = groq_client.chat.completions.create(
             model="llama-3.3-70b-versatile",
-            messages=[
-                {
-                    "role": "user",
-                    "content": prompt
-                }
-            ]
+            messages=[{"role": "user", "content": prompt}],
+            temperature=0.2,
+            max_tokens=500
         )
-
         return response.choices[0].message.content
     
-    def rank_candidates(self):
+    def rank_candidates(self, job_id: str = None) -> list:
+        jid = job_id or self.job_id
 
+        # Fetch job details
+        job = (
+            supabase.table("jobs")
+            .select("*")
+            .eq("id", jid)
+            .single()
+            .execute()
+        ).data
+
+        if not job:
+            return []
+
+        required_skills = [s.lower() for s in job.get("required_skills", [])]
+        preferred_skills = [s.lower() for s in job.get("preferred_skills", [])]
+
+        # Fetch candidates
         candidates = (
             supabase.table("candidates")
             .select("*")
@@ -220,82 +164,92 @@ class RecruitmentAgent(BaseAgent):
         rankings = []
 
         for c in candidates:
+            score = 0
+            resume_text = (c.get("resume_text") or "").lower()
 
-            score = 50
+            # ✅ Required skills (higher weight)
+            for skill in required_skills:
+                if skill in resume_text:
+                    score += 20
 
-            skills = c["resume_text"].lower()
+            # ✅ Preferred skills (lower weight)
+            for skill in preferred_skills:
+                if skill in resume_text:
+                    score += 10
 
-            if "python" in skills:
-                score += 20
-
-            if "fastapi" in skills:
-                score += 10
-
-            if "genai" in skills:
-                score += 10
-
-            score += min(c["experience_years"] * 2, 10)
+            # ✅ Experience scoring
+            score += min(c.get("experience_years", 0) * 2, 20)
 
             rankings.append({
-                "name": c["name"],
-                "score": score
+                "name": c.get("name", "Unknown"),
+                "score": score,
+                "experience": c.get("experience_years", 0)
             })
 
-        rankings.sort(
-            key=lambda x: x["score"],
-            reverse=True
-        )
-
+        rankings.sort(key=lambda x: x["score"], reverse=True)
         return rankings
     
-    def handle(self, query):
+    def handle(self, query: str, candidate_id: str | None = None, job_id: str | None = None) -> dict:
+        """Handle recruitment queries with AI-native responses."""
+        if not query or not isinstance(query, str):
+            return {
+                "agent": "recruitment",
+                "answer": "👋 I can help with hiring! Ask me about job descriptions, candidate screening, interview questions, or hiring recommendations."
+            }
 
+        if candidate_id is not None:
+            self.candidate_id = candidate_id
+        if job_id is not None:
+            self.job_id = job_id
+
+        if not self.candidate_id or not self.job_id:
+            return {
+                "agent": "recruitment",
+                "answer": "Candidate ID and job ID are required for recruitment requests."
+            }
+        
         mode = self.determine_mode(query)
-
-        candidate = self.get_candidate()
-        job = self.get_job()
+        candidate = self.get_candidate(self.candidate_id)
+        job = self.get_job(self.job_id)
 
         if mode == "jd_generator":
-
             answer = self.generate_jd(query)
+            answer += "\n\n📋 Ready to use this for recruitment!"
 
         elif mode == "screening":
-
-            answer = self.screen_candidate(
-                candidate,
-                job
-            )
+            if not candidate or not job:
+                answer = "⚠️ Need candidate and job data to screen. Please provide candidate and job IDs."
+            else:
+                answer = self.screen_candidate(candidate, job)
+                answer += "\n\n✅ Screening complete! Review the scores to decide next steps."
 
         elif mode == "interview_questions":
-
-            answer = self.generate_interview_questions(
-                candidate,
-                job
-            )
+            if not candidate or not job:
+                answer = "⚠️ Need candidate and job data to generate questions."
+            else:
+                answer = self.generate_interview_questions(candidate, job)
+                answer += "\n\n🎤 Use these questions to assess fit and technical depth!"
 
         elif mode == "hiring_recommendation":
-
-            answer = self.hiring_recommendation(
-                candidate,
-                job
-            )
+            if not candidate or not job:
+                answer = "⚠️ Need candidate and job data for recommendation."
+            else:
+                answer = self.hiring_recommendation(candidate, job)
+                answer += "\n\n🎯 Final decision: Review strengths and concerns carefully!"
 
         elif mode == "ranking":
-
             rankings = self.rank_candidates()
-
-            answer = "Candidate Rankings\n\n"
-
-            for idx, candidate in enumerate(rankings, start=1):
-                answer += (
-                    f"{idx}. "
-                    f"{candidate['name']} "
-                    f"({candidate['score']})\n"
-                )
+            
+            if not rankings:
+                answer = "📊 No candidates found to rank."
+            else:
+                answer = "🏆 Candidate Rankings by Match\n\n"
+                for idx, cand in enumerate(rankings, start=1):
+                    answer += f"{idx}. {cand['name']} - Score: {cand['score']} ({cand['experience']} yrs)\n"
+                answer += "\n💡 Top candidates should be prioritized for interviews!"
 
         else:
-
-            answer = "Unable to process request."
+            answer = "I didn't understand that request. Try asking about job descriptions, screening, interview questions, or rankings."
 
         return {
             "agent": "recruitment",
@@ -303,20 +257,8 @@ class RecruitmentAgent(BaseAgent):
             "answer": answer
         }
 
-    def get_candidate(self, candidate_id):
-
-        response = (
-            supabase.table("candidates")
-            .select("*")
-            .eq("id", candidate_id)
-            .single()
-            .execute()
-        )
-
-        return response.data
-
-    def get_matching_job(self, role):
-
+    def get_matching_job(self, role: str):
+        """Fetch job matching a given role."""
         response = (
             supabase.table("job_requisitions")
             .select("*")
@@ -324,92 +266,41 @@ class RecruitmentAgent(BaseAgent):
             .limit(1)
             .execute()
         )
+        return response.data[0] if response.data else None
 
-        if not response.data:
-            return None
-
-        return response.data[0]
-
-    def get_candidate_insights(self, candidate_id):
-
-        candidate = self.get_candidate(
-            candidate_id
-        )
+    def get_candidate_insights(self, candidate_id: str):
+        """Get AI-generated insights for a candidate."""
+        candidate = self.get_candidate(candidate_id)
 
         if not candidate:
-            return {
-                "error": "Candidate not found"
-            }
+            return {"error": "Candidate not found"}
 
-        job = self.get_matching_job(
-            candidate["applied_role"]
-        )
+        job = self.get_matching_job(candidate.get("applied_role", ""))
+        jd = job.get("generated_jd", "") if job else ""
 
-        jd = ""
+        prompt = f"""Analyze candidate for role. Return ONLY valid JSON with: match_score (0-100), hiring_decision (HIRE/PASS/MAYBE), confidence (0-100), strengths (list), skill_gaps (list), risks (list), recommendation (text), interview_questions (list), skill_matrix (list of {{skill, status: MATCH|PARTIAL|MISSING}}).
 
-        if job:
-            jd = job["generated_jd"]
+Candidate: {candidate.get("resume_text", "")}
+Role: {candidate.get("applied_role", "")}
+JD: {jd}
 
-        prompt = f"""
-You are an AI Recruitment Copilot.
-
-Candidate Resume:
-{candidate["resume_text"]}
-
-Applied Role:
-{candidate["applied_role"]}
-
-Job Description:
-{jd}
-
-Return ONLY valid JSON.
-
-{{
-  "match_score": 0,
-  "hiring_decision": "",
-  "confidence": 0,
-  "summary": [],
-  "strengths": [],
-  "skill_gaps": [],
-  "hiring_risks": [],
-  "recommendation": "",
-  "interview_questions": [],
-  "skill_match_matrix": [
-    {{
-      "skill": "",
-      "status": "MATCH | PARTIAL | MISSING"
-    }}
-  ]
-}}
-"""
+Be concise."""
 
         response = (
             groq_client.chat.completions.create(
                 model="llama-3.3-70b-versatile",
-                messages=[
-                    {
-                        "role": "user",
-                        "content": prompt
-                    }
-                ],
-                temperature=0,
+                messages=[{"role": "user", "content": prompt}],
+                temperature=0.2,
+                max_tokens=800,
                 response_format={"type": "json_object"}
             )
         )
 
         content = response.choices[0].message.content
 
-        print("RAW RESPONSE:")
-        print(content)
-
         try:
             insights = json.loads(content)
-
         except Exception as e:
-
-            print("JSON ERROR:", e)
-            print("RAW CONTENT:", content)
-
             insights = {
                 "match_score": 0,
                 "strengths": [],

@@ -5,245 +5,222 @@ from clients.groq_client import groq_client
 
 class OnboardingAgent(BaseAgent):
 
-    # Amit Verma (ONBOARDING employee)
-    DEMO_EMPLOYEE_ID = "dcac4c60-1a0b-4c35-b071-d7d28bcac016"
-
-    ACCESS_MATRIX = {
-        "Software Engineer": [
-            "GitHub",
-            "Jira",
-            "Slack",
-            "AWS Read Access"
-        ],
-        "HR": [
-            "HRMS",
-            "Payroll System",
-            "Slack"
-        ],
-        "Sales": [
-            "CRM",
-            "Slack",
-            "Email"
-        ]
-    }
+    def __init__(self, employee_id: str | None = None):
+        """Initialize with optional employee context."""
+        if employee_id is not None and (not isinstance(employee_id, str) or not employee_id.strip()):
+            raise ValueError("Invalid employee_id: must be a non-empty string")
+        self.employee_id = employee_id
 
     def get_tasks(self):
-
+        """Fetch onboarding tasks for the employee."""
         response = (
             supabase.table("onboarding_tasks")
             .select("*")
-            .eq("employee_id", self.DEMO_EMPLOYEE_ID)
+            .eq("employee_id", self.employee_id)
             .execute()
         )
-
         return response.data
 
-    def determine_mode(self, query):
+    def get_access_for_role(self, role: str):
+        """Fetch access permissions from database based on role."""
+        try:
+            response = (
+                supabase.table("role_access_matrix")
+                .select("*")
+                .eq("role", role)
+                .execute()
+            )
+            if response.data:
+                return response.data[0].get("tools", [])
+        except Exception:
+            pass
+        return []
 
+    def get_employee_role(self):
+        """Fetch employee role from employees table."""
+        try:
+            response = (
+                supabase.table("employees")
+                .select("role")
+                .eq("id", self.employee_id)
+                .single()
+                .execute()
+            )
+            return response.data.get("role")
+        except Exception:
+            return None
+
+    def determine_mode(self, query: str) -> str:
+        """Determine user intent from query. Token-optimized with dict-based matching."""
         q = query.lower()
-
-        if any(word in q for word in [
-            "pending",
-            "progress",
-            "status",
-            "onboarding status"
-        ]):
-            return "progress"
-
-        elif any(word in q for word in [
-            "plan",
-            "onboarding plan",
-            "30-60-90"
-        ]):
-            return "plan"
-
-        elif any(word in q for word in [
-            "access",
-            "tools",
-            "permissions"
-        ]):
-            return "access"
-
-        elif any(word in q for word in [
-            "id card",
-            "access card",
-            "office access",
-            "building access"
-        ]):
-            return "workplace_access"
-
-        elif any(word in q for word in [
-            "risk",
-            "delay",
-            "onboarding risk"
-        ]):
-            return "risk"
-
+        
+        mode_keywords = {
+            "progress": ["pending", "progress", "status"],
+            "plan": ["plan", "30-60-90"],
+            "access": ["access", "tools", "permissions"],
+            "workplace_access": ["id card", "access card", "office access", "building access"],
+            "risk": ["risk", "delay"]
+        }
+        
+        for mode, keywords in mode_keywords.items():
+            if any(kw in q for kw in keywords):
+                return mode
+        
         return "progress"
 
-    def build_task_summary(self, tasks):
-
-        completed = []
-        in_progress = []
-        pending = []
-
+    def build_task_summary(self, tasks: list) -> dict:
+        """Build task summary grouped by status. Token-optimized."""
+        summary = {"completed": [], "in_progress": [], "pending": []}
+        
         for task in tasks:
-
-            status = task["status"]
-
+            status = task.get("status", "").upper()
+            name = task.get("task_name", "")
+            
             if status == "COMPLETED":
-                completed.append(task["task_name"])
-
+                summary["completed"].append(name)
             elif status == "IN_PROGRESS":
-                in_progress.append(task["task_name"])
-
+                summary["in_progress"].append(name)
             else:
-                pending.append(task["task_name"])
+                summary["pending"].append(name)
+        
+        return summary
 
-        return {
-            "completed": completed,
-            "in_progress": in_progress,
-            "pending": pending
-        }
+    def calculate_risk(self, tasks: list) -> str:
+        """Calculate onboarding risk score."""
+        score = sum(
+            20 if task.get("status") != "COMPLETED" else (10 if task.get("status") == "IN_PROGRESS" else 0)
+            for task in tasks
+        )
+        return "LOW" if score <= 20 else ("MEDIUM" if score <= 50 else "HIGH")
 
-    def calculate_risk(self, tasks):
-
-        score = 0
-
-        for task in tasks:
-
-            if task["status"] == "IN_PROGRESS":
-                score += 10
-
-            elif task["status"] != "COMPLETED":
-                score += 20
-
-        if score <= 20:
-            return "LOW"
-
-        elif score <= 50:
-            return "MEDIUM"
-
-        return "HIGH"
-
-    def generate_plan(self, query):
-
-        prompt = f"""
-You are an AI Onboarding Concierge.
-
-Generate a personalized onboarding plan.
-
-Include:
-
-1. Day 1 Activities
-2. Week 1 Activities
-3. Month 1 Activities
-
-Employee Query:
-
-{query}
-
-Keep the response practical and concise.
-"""
+    def generate_plan(self, query: str) -> str:
+        """Generate personalized onboarding plan. Token-optimized prompt."""
+        prompt = f"""Create a concise onboarding plan with Day 1, Week 1, and Month 1 activities.
+Employee context: {query}
+Keep it practical and actionable."""
 
         response = groq_client.chat.completions.create(
             model="llama-3.3-70b-versatile",
-            messages=[
-                {
-                    "role": "user",
-                    "content": prompt
-                }
-            ],
-            temperature=0.3
+            messages=[{"role": "user", "content": prompt}],
+            temperature=0.3,
+            max_tokens=500
         )
-
+        
         return response.choices[0].message.content
 
-    def handle(self, query: str):
+    def _format_tasks(self, tasks: list, icon: str = "•") -> str:
+        """Helper to format task lists."""
+        return "\n".join(f"{icon} {task}" for task in tasks) if tasks else "None"
+
+    def handle(self, query: str, employee_id: str | None = None) -> dict:
+        """Handle onboarding queries with dynamic access control."""
+
+        if not query or not isinstance(query, str):
+            return {
+                "agent": "onboarding",
+                "answer": "I'd be happy to help with your onboarding! Ask about progress, access, or plans."
+            }
+
+        # ✅ Set employee_id if passed
+        if employee_id is not None:
+            self.employee_id = employee_id
+
+        if not self.employee_id:
+            return {
+                "agent": "onboarding",
+                "answer": "Employee ID is required for onboarding requests."
+            }
 
         mode = self.determine_mode(query)
-
         tasks = self.get_tasks()
 
         if not tasks:
             return {
                 "agent": "onboarding",
-                "answer": "No onboarding tasks found."
+                "mode": mode,
+                "answer": "Welcome! I don't see any onboarding tasks yet. Let's get you started!"
             }
 
         summary = self.build_task_summary(tasks)
 
+        # ✅ ---------- PROGRESS ----------
         if mode == "progress":
+            answer = f"""Here's your onboarding progress:
 
-            answer = f"""
-Completed:
-{chr(10).join(['✓ ' + x for x in summary['completed']])}
+    ✅ Completed:
+    {self._format_tasks(summary['completed'], '✓')}
 
-In Progress:
-{chr(10).join(['• ' + x for x in summary['in_progress']])}
+    🔄 In Progress:
+    {self._format_tasks(summary['in_progress'], '•')}
 
-Pending:
-{chr(10).join(['• ' + x for x in summary['pending']])}
-"""
+    ⏳ Pending:
+    {self._format_tasks(summary['pending'], '○')}
 
+    You're doing great—keep going!"""
+
+        # ✅ ---------- ACCESS (NEW DYNAMIC LOGIC) ----------
         elif mode == "access":
+            role = self.get_employee_role()
 
-            answer = """
-Recommended Access:
+            if not role:
+                return {
+                    "agent": "onboarding",
+                    "mode": mode,
+                    "answer": "I couldn't determine your role yet. Please contact HR for access setup."
+                }
 
-• GitHub
-• Jira
-• Slack
-• AWS Read Access
+            tools = self.get_access_for_role(role)
 
-Approval Required:
-• Production Access
-"""
+            if tools:
+                tool_list = "\n".join(f"• {tool}" for tool in tools)
 
+                answer = f"""🔐 Your access setup ({role}):
+
+    ✅ Assigned Tools:
+    {tool_list}
+
+    ⏳ Pending Access:
+    • Based on your onboarding tasks
+
+    If anything is missing, raise a request with your manager."""
+            else:
+                answer = f"""No access configuration found for role: {role}
+
+    Please contact IT/HR for setup."""
+
+        # ✅ ---------- WORKPLACE ACCESS ----------
         elif mode == "workplace_access":
+            answer = f"""🏢 Office access status:
 
-            pending_items = []
+    ✅ Completed:
+    {self._format_tasks(summary['completed'], '✓')}
 
-            for task in summary["pending"]:
-                pending_items.append(task)
+    ⏳ Pending:
+    {self._format_tasks(summary['pending'], '○')}
 
-            answer = f"""
-Office Access Status: PARTIALLY READY
+    Complete pending steps to unlock full office access."""
 
-Completed:
-{chr(10).join(['✓ ' + x for x in summary['completed']])}
-
-Pending:
-{chr(10).join(['• ' + x for x in pending_items])}
-
-Recommendation:
-Complete pending onboarding tasks before office access is fully enabled.
-"""
-
+        # ✅ ---------- RISK ----------
         elif mode == "risk":
-
             risk = self.calculate_risk(tasks)
+            risk_emoji = "🟢" if risk == "LOW" else ("🟡" if risk == "MEDIUM" else "🔴")
 
-            answer = f"""
-Onboarding Risk Assessment
+            answer = f"""{risk_emoji} Onboarding Risk: {risk}
 
-Risk Level: {risk}
+    Progress:
+    • {len(summary['completed'])} completed
+    • {len(summary['in_progress'])} in progress
+    • {len(summary['pending'])} pending
 
-Completed Tasks: {len(summary['completed'])}
-In Progress Tasks: {len(summary['in_progress'])}
-Pending Tasks: {len(summary['pending'])}
+    {"You're on track!" if risk == "LOW" else "Let's focus on pending items."}"""
 
-Recommendation:
-Prioritize pending onboarding tasks to reduce onboarding delays.
-"""
-
+        # ✅ ---------- PLAN ----------
         elif mode == "plan":
-
             answer = self.generate_plan(query)
 
+        # ✅ ---------- DEFAULT ----------
         else:
-
-            answer = "Unable to determine onboarding request."
+            answer = "I can help with onboarding progress, access, risks, or plans. What would you like?"
 
         return {
             "agent": "onboarding",

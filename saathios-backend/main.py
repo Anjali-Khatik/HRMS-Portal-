@@ -11,10 +11,8 @@ from models.schema import ChatRequest
 from clients.supabase_client import supabase
 
 knowledge_agent = KnowledgeAgent()
-performance_agent = PerformanceAgent()
-onboarding_agent = OnboardingAgent()
 offboarding_agent = OffboardingAgent()
-recruitment_agent = RecruitmentAgent()
+
 
 # Create app
 app = FastAPI(title="HR Copilot API")
@@ -31,21 +29,36 @@ app.add_middleware(
 
 @app.post("/chat")
 def chat(request: ChatRequest):
-
-    intent = route_intent(request.query)
+    recruitment_agent = RecruitmentAgent(candidate_id=request.candidate_id, job_id=request.job_id)
+    intent, confidence = route_intent(request.query)
 
     if intent == Intent.PERFORMANCE:
-        return performance_agent.handle(
-            request.query
-        )
+        if not request.employee_id:
+            return {
+                "agent": "performance",
+                "answer": "Employee ID is required for performance requests."
+            }
+        performance_agent = PerformanceAgent(employee_id=request.employee_id)
+        return performance_agent.handle(request.query)
 
     elif intent == Intent.ONBOARDING:
+        if not request.employee_id:
+            return {
+                "agent": "onboarding",
+                "answer": "Employee ID is required for onboarding requests."
+            }
+        onboarding_agent = OnboardingAgent(employee_id=request.employee_id)
         return onboarding_agent.handle(request.query)
 
     elif intent == Intent.OFFBOARDING:
         return offboarding_agent.handle(request.query)
 
     elif intent == Intent.RECRUITMENT:
+        if not request.candidate_id or not request.job_id:
+            return {
+                "agent": "recruitment",
+                "answer": "Candidate ID and job ID are required for recruitment requests."
+            }
         return recruitment_agent.handle(request.query)
 
     return knowledge_agent.handle(request.query)
@@ -63,7 +76,7 @@ def get_candidates():
 
 @app.get("/recruitment/candidate/{candidate_id}")
 def get_candidate_insights(candidate_id: str):
-
+    recruitment_agent = RecruitmentAgent(candidate_id=candidate_id, job_id=None)
     result = recruitment_agent.get_candidate_insights(
         candidate_id
     )
