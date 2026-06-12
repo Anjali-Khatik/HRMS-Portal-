@@ -258,15 +258,72 @@ Be clear."""
         }
 
     def get_matching_job(self, role: str):
-        """Fetch job matching a given role."""
-        response = (
+        """Find the closest matching job using AI."""
+
+        jobs_response = (
             supabase.table("job_requisitions")
             .select("*")
-            .eq("title", role)
-            .limit(1)
             .execute()
         )
-        return response.data[0] if response.data else None
+
+        jobs = jobs_response.data
+
+        if not jobs:
+            return None
+
+        job_titles = [
+            job.get("title", "")
+            for job in jobs
+        ]
+
+        prompt = f"""
+    You are an HR recruiter.
+
+    Candidate Applied Role:
+    {role}
+
+    Available Job Titles:
+    {job_titles}
+
+    Return ONLY valid JSON:
+
+    {{
+    "matched_title": "best matching title"
+    }}
+    """
+
+        completion = groq_client.chat.completions.create(
+            model="llama-3.3-70b-versatile",
+            messages=[
+                {
+                    "role": "user",
+                    "content": prompt
+                }
+            ],
+            temperature=0.1,
+            response_format={
+                "type": "json_object"
+            }
+        )
+
+        result = json.loads(
+            completion.choices[0]
+            .message.content
+        )
+
+        matched_title = result.get(
+            "matched_title"
+        )
+
+        return next(
+            (
+                job
+                for job in jobs
+                if job.get("title")
+                == matched_title
+            ),
+            None
+        )
 
     def get_candidate_insights(self, candidate_id: str):
         """Get AI-generated insights for a candidate."""
@@ -310,7 +367,11 @@ Be concise."""
             }
 
         return {
-            "candidate": candidate,
-            "insights": insights
-        }
+    "candidate": candidate,
+    "job": {
+        "title": job.get("title") if job else None,
+        "jd": job.get("generated_jd") if job else None
+    },
+    "insights": insights
+}
     

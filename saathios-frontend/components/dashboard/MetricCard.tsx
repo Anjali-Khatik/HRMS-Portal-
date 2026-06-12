@@ -1,6 +1,6 @@
-interface Props {
+interface MetricCardProps {
   title: string;
-  value: number;
+  value: number | string;
   icon: string;
 }
 
@@ -8,23 +8,18 @@ export default function MetricCard({
   title,
   value,
   icon,
-}: Props) {
-
+}: MetricCardProps) {
   return (
-    <div className="bg-white p-6 rounded-2xl shadow border border-sky-100">
+    <div className="bg-white rounded-2xl p-6 shadow">
+      <div className="text-3xl">{icon}</div>
 
-      <div className="text-3xl">
-        {icon}
-      </div>
-
-      <div className="text-slate-500 mt-3">
+      <h3 className="text-slate-500 mt-2">
         {title}
-      </div>
+      </h3>
 
-      <div className="text-4xl font-bold text-sky-900 mt-2">
+      <div className="text-3xl font-bold mt-2">
         {value}
       </div>
-
     </div>
   );
 }

@@ -1,14 +1,17 @@
 "use client";
 
 import { useEffect, useState } from "react";
+
 import { getDashboard } from "@/services/api";
-import MetricCard from "@/components/dashboard/MetricCard";
+
+import ModuleCard from "@/components/dashboard/ModuleCard";
+
 import { DashboardData } from "@/types/dashboard";
 
 export default function DashboardPage() {
 
   const [data, setData] =
-  useState<DashboardData | null>(null);
+    useState<DashboardData | null>(null);
 
   useEffect(() => {
 
@@ -33,44 +36,59 @@ export default function DashboardPage() {
     );
 
   return (
+
     <div className="min-h-screen bg-sky-50 p-8">
+
+      {/* Header */}
 
       <h1 className="text-4xl font-bold text-sky-900 mb-2">
         SaathiOS Dashboard
       </h1>
 
       <p className="text-slate-600 mb-8">
-        AI-Native HR Intelligence
+        AI-Native HR Intelligence Platform
       </p>
 
-      <div className="grid grid-cols-4 gap-6">
 
-        <MetricCard
-          title="Candidates"
-          value={data.candidate_count}
+      {/* HR Modules */}
+
+      <h2 className="text-2xl font-bold text-slate-800 mb-6">
+        HR Intelligence Modules
+      </h2>
+
+      <div className="grid grid-cols-2 gap-6">
+
+        <ModuleCard
           icon="🎯"
+          title="Recruitment Intelligence"
+          description="AI-powered candidate screening, ranking and hiring insights."
+          href="/recruitment"
         />
 
-        <MetricCard
-          title="Onboarding"
-          value={data.onboarding_count}
-          icon="🚀"
-        />
-
-        <MetricCard
-          title="Offboarding"
-          value={data.offboarding_count}
-          icon="👋"
-        />
-
-        <MetricCard
-          title="Promotion Ready"
-          value={data.promotion_ready}
+        <ModuleCard
           icon="📈"
+          title="Performance Intelligence"
+          description="Promotion readiness, growth opportunities and skill analysis."
+          href="/performance"
+        />
+
+        <ModuleCard
+          icon="🚀"
+          title="Onboarding Hub"
+          description="Track onboarding progress and employee readiness."
+          href="/onboarding"
+        />
+
+        <ModuleCard
+          icon="👋"
+          title="Offboarding Hub"
+          description="Manage employee exits, asset returns and knowledge transfer."
+          href="/offboarding"
         />
 
       </div>
 
     </div>
+
   );
 }
