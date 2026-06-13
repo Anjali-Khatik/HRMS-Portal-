@@ -1,6 +1,6 @@
 from agents.base_agent import BaseAgent
 from clients.supabase_client import supabase
-from clients.groq_client import groq_client
+from clients.llm_client import llm_client
 
 
 class OnboardingAgent(BaseAgent):
@@ -99,8 +99,7 @@ class OnboardingAgent(BaseAgent):
 Employee context: {query}
 Keep it practical and actionable."""
 
-        response = groq_client.chat.completions.create(
-            model="llama-3.3-70b-versatile",
+        response = llm_client.create_completion(
             messages=[{"role": "user", "content": prompt}],
             temperature=0.3,
             max_tokens=500

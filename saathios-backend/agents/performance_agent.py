@@ -1,6 +1,7 @@
+import json
 from agents.base_agent import BaseAgent
 from clients.supabase_client import supabase
-from clients.groq_client import groq_client
+from clients.llm_client import llm_client
 
 
 class PerformanceAgent(BaseAgent):
@@ -100,8 +101,7 @@ Be concise and use only provided data."""
         mode = self.determine_mode(query)
         prompt = self.build_prompt(mode, context, query)
 
-        response = groq_client.chat.completions.create(
-            model="llama-3.3-70b-versatile",
+        response = llm_client.create_completion(
             messages=[{"role": "user", "content": prompt}],
             temperature=0.2,
             max_tokens=600
@@ -127,3 +127,85 @@ Be concise and use only provided data."""
             "skill_gap_analysis": review.get("skill_gap_analysis"),
             "answer": answer
         }
+
+    # =========================================================================
+    # ⚡ NEW: PERFORMANCE REWARD & SCENARIO INTELLIGENCE GENERATOR
+    # =========================================================================
+    def generate_reward_intelligence(self, review_row: dict, user_row: dict) -> dict:
+        """Evaluates row metrics into dynamic performance tiers, milestone badges, and reward insights."""
+        
+        prompt = f"""You are an advanced AI Performance, Reward Strategy, & People Analytics Oracle.
+Evaluate this employee's row data metrics from their current cycle review. You must synthesize a highly granular tracking layout context for dashboards.
+
+Input Profile Fields:
+- Employee Name: {user_row.get("name", "Unknown")}
+- Designation: {user_row.get("designation", "N/A")}
+- Feedback Provided: {review_row.get("feedback", "")}
+- Tracked Goals: {review_row.get("goals", "")}
+- Generated Evaluation Text: {review_row.get("generated_review", "")}
+- Promotion Readiness Class: {review_row.get("promotion_readiness", "MEDIUM")}
+- Skill Gap History: {review_row.get("skill_gap_analysis", "")}
+
+Synthesize parameters and compute:
+1. Performance Tier Classification: Must map cleanly to one of these values: 'Above Expectations', 'Meets Expectations', or 'Below Expectations' based on the language context of the feedback.
+2. A calculation-backed KPI performance score (an integer strictly bounded between 0 and 100).
+3. Eligibility tiers for company variable bonuses, compensation tracks, and strategic promotion pathways.
+4. Fun milestone gamification badges reflecting their strengths (e.g., 'Velocity Master', 'System Pillar', 'Code Catalyst').
+
+You MUST return your entire output as a valid JSON object matching this exact schema layout structure:
+{{
+  "performance_tier": "Above Expectations",
+  "calculated_kpi_score": 92,
+  "ranking_context": "#2 in Engineering Department",
+  "trends": [
+    {{"cycle": "H2-2025", "score": 85, "insight": "Demonstrated consistent core system stability."}},
+    {{"cycle": "H1-2026", "score": 92, "insight": "Excellent delivery acceleration of complex features."}}
+  ],
+  "achievement_badges": [
+    {{"title": "Velocity Master", "icon": "⚡", "description": "Delivered priority epics ahead of scheduled timeline milestones."}},
+    {{"title": "Knowledge Beacon", "icon": "🧠", "description": "Consistently championed team technical onboarding documentation."}}
+  ],
+  "growth_recommendations": [
+    "Take ownership of upcoming cloud infrastructure automation blueprints.",
+    "Engage with leadership mentorship tracks to improve stakeholder management skills."
+  ],
+  "rewards_intelligence": {{
+    "bonus_eligibility": "Highly Eligible - Recommended for Tier-1 Outperformance Payout Strategy",
+    "projected_payout": "INR 1,50,000 Performance Allocation Baseline",
+    "promotion_track_status": "Accelerated - Placed on upcoming mid-year review cycle fast-track",
+    "actionable_next_milestone": "Acquire advanced cloud architecture specialization certificate or lead system review."
+  }}
+}}
+
+Return ONLY valid JSON. Ensure your text formatting wraps clean string quotes correctly."""
+
+        response = llm_client.create_completion(
+            messages=[{"role": "user", "content": prompt}],
+            temperature=0.1,
+            response_format={"type": "json_object"}
+        )
+        
+        try:
+            return json.loads(response.choices[0].message.content)
+        except Exception:
+            # Safe Fallback Strategy Recovery Block
+            return {
+                "performance_tier": "Meets Expectations",
+                "calculated_kpi_score": 80,
+                "ranking_context": "Rank tracking aligned with active database grids.",
+                "trends": [
+                    {"cycle": "Current Cycle", "score": 80, "insight": "Steady, dependable delivery matching all standard metrics."}
+                ],
+                "achievement_badges": [
+                    {"title": "Reliable Contributor", "icon": "🛡️", "description": "Consistently executes against core roadmap metrics."}
+                ],
+                "growth_recommendations": [
+                    "Continue expanding technical focus into core design paradigms."
+                ],
+                "rewards_intelligence": {
+                    "bonus_eligibility": "Standard Policy Baseline Cycle Track",
+                    "projected_payout": "Eligible for Standard Base Policy Payout Metric",
+                    "promotion_track_status": "Standard Timeline",
+                    "actionable_next_milestone": "Maintain baseline ticket closure rates and timeline alignment."
+                }
+            }

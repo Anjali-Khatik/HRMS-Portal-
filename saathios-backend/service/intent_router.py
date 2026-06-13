@@ -1,6 +1,6 @@
 from enum import Enum
 import logging
-from clients.groq_client import groq_client
+from clients.llm_client import llm_client
 
 logger = logging.getLogger(__name__)
 
@@ -78,8 +78,7 @@ Query: {query}
 Return ONLY the intent name (lowercase):"""
     
     try:
-        response = groq_client.chat.completions.create(
-            model="llama-3.3-70b-versatile",
+        response = llm_client.create_completion(
             messages=[{"role": "user", "content": prompt}],
             temperature=0.1,
             max_tokens=10

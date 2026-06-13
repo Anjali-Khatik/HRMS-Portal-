@@ -1,6 +1,6 @@
 import os
 from clients.supabase_client import supabase
-from clients.groq_client import groq_client
+from clients.llm_client import llm_client
 from service.embeddings import embedding_model
 from agents.base_agent import BaseAgent
 
@@ -39,8 +39,7 @@ QUESTION: {query}
 
 Answer:"""
 
-        response = groq_client.chat.completions.create(
-            model="llama-3.3-70b-versatile",
+        response = llm_client.create_completion(
             messages=[
                 {
                     "role": "user",

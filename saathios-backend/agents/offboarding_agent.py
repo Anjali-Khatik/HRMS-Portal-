@@ -1,6 +1,6 @@
 from agents.base_agent import BaseAgent
 from clients.supabase_client import supabase
-from clients.groq_client import groq_client
+from clients.llm_client import llm_client
 
 
 class OffboardingAgent(BaseAgent):
@@ -116,8 +116,7 @@ Include:
 Keep it concise.
 """
 
-        response = groq_client.chat.completions.create(
-            model="llama-3.3-70b-versatile",
+        response = llm_client.create_completion(
             messages=[
                 {
                     "role": "user",
